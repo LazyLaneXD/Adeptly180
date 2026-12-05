@@ -10,7 +10,7 @@
         if (!user) return;
         try {
           const r = await A.api('POST', `/invites/${encodeURIComponent(token)}/accept`);
-          location.href = (r.type === 'opdf' ? '/deck' : '/editor') + '?id=' + r.id;
+          location.href = (r.type === 'opdf' ? '/deck' : r.type === 'code' ? '/code' : '/editor') + '?id=' + r.id;
         } catch (e) { msg.textContent = e.message; act.textContent = ''; }
       },
     }));

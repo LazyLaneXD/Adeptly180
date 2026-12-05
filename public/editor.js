@@ -9,7 +9,8 @@
 
   let doc;
   try { doc = (await A.api('GET', '/docs/' + encodeURIComponent(id))).doc; } catch (e) { page.contentEditable = 'false'; page.textContent = e.message; return; }
-  if (doc.type !== 'otdf') { location.href = '/deck?id=' + id; return; }
+  if (doc.type === 'opdf') { location.href = '/deck?id=' + id; return; }
+  if (doc.type === 'code') { location.href = '/code?id=' + id; return; }
   document.title = doc.title + ' - Adeptly 180';
 
   let rev = doc.rev, dirty = false, saving = false, titleDirty = false, lastTypeAt = 0;

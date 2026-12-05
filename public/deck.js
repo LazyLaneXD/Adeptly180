@@ -9,7 +9,8 @@
 
   let doc;
   try { doc = (await A.api('GET', '/docs/' + encodeURIComponent(id))).doc; } catch (e) { stageWrap.textContent = e.message; return; }
-  if (doc.type !== 'opdf') { location.href = '/editor?id=' + id; return; }
+  if (doc.type === 'otdf') { location.href = '/editor?id=' + id; return; }
+  if (doc.type === 'code') { location.href = '/code?id=' + id; return; }
   document.title = doc.title + ' - Adeptly 180';
 
   let slides = doc.content.slides, rev = doc.rev;

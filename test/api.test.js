@@ -110,3 +110,16 @@ test('sync endpoint reports presence and doc changes', async () => {
   const names = r.json.people.map((p) => p.name).sort();
   assert.deepStrictEqual(names, ['Ann', 'Bob']);
 });
+
+test('code documents: create, edit, list filter, size cap', async () => {
+  const a = await signup('Ann', 'ann@example.com');
+  const { json } = await call('POST', '/api/docs', { type: 'code' }, a.token);
+  assert.strictEqual(json.doc.type, 'code');
+  assert.strictEqual(json.doc.title, 'Untitled code');
+  assert.match(json.doc.content.code, /AdeptCode/);
+  const put = await call('PUT', '/api/docs/' + json.doc.id, { code: 'console.log(1);' }, a.token);
+  assert.strictEqual(put.json.doc.content.code, 'console.log(1);');
+  assert.strictEqual((await call('GET', '/api/docs?type=code', null, a.token)).json.docs.length, 1);
+  assert.strictEqual((await call('GET', '/api/docs?type=otdf', null, a.token)).json.docs.length, 0);
+  assert.strictEqual((await call('PUT', '/api/docs/' + json.doc.id, { code: 'x'.repeat(600 * 1024) }, a.token)).status, 413);
+});

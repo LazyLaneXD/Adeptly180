@@ -119,3 +119,24 @@ button { font:inherit; cursor:pointer; }
 .linkpop .url { font-size:13px; color:var(--mute); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:200px; }
 .linkpop button { height:28px; border:1px solid #d5d5d5; background:#fff; border-radius:6px; padding:0 10px; font-size:13px; flex:none; }
 .linkpop button:hover { background:#eee; }
+
+/* adeptcode editor */
+.code-wrap { display:flex; height:calc(100vh - 118px); }
+.code-ed { flex:1; min-width:0; display:flex; background:#fff; }
+.gutter { width:52px; flex:none; padding:14px 8px 14px 0; text-align:right; color:#9a9a9a; background:#fafafa; border-right:1px solid var(--line); font:13px/1.55 'Source Code Pro',monospace; overflow:hidden; user-select:none; white-space:pre; }
+#code { flex:1; border:0; outline:none; resize:none; padding:14px 16px; font:13px/1.55 'Source Code Pro',monospace; color:#111; background:#fff; white-space:pre; }
+.tools button.primary { background:var(--ink); color:#fff; border-color:var(--ink); }
+
+/* code output pane (split view by default, .full = fullscreen) */
+.code-out { width:min(440px,40%); flex:none; border-left:1px solid #222; background:#101012; color:#e6e6e6; display:flex; flex-direction:column; }
+.code-out.full { position:fixed; inset:0; width:auto; z-index:180; border-left:0; }
+.co-head { display:flex; align-items:center; gap:8px; padding:8px 12px; border-bottom:1px solid #26262a; }
+.co-title { font-weight:600; letter-spacing:.05em; text-transform:uppercase; font-size:11px; color:#9a9aa2; }
+.co-head button { background:#1c1c20; color:#ddd; border:1px solid #33333a; border-radius:6px; height:26px; padding:0 10px; font-size:12px; }
+.co-head button:hover { background:#26262c; }
+.co-body { flex:1; overflow:auto; padding:10px 12px; font:12.5px/1.5 'Source Code Pro',monospace; }
+.co-body .ln { white-space:pre-wrap; word-break:break-word; border-left:2px solid transparent; padding:1px 0 1px 8px; margin-bottom:1px; }
+.co-body .ln.warn { color:#f5c518; border-color:#f5c518; }
+.co-body .ln.error { color:#ff6b6b; border-color:#ff6b6b; }
+.co-body .ln.result { color:#7ee787; border-color:#7ee787; }
+.co-body .ln.meta { color:#6d6d76; font-size:11.5px; }

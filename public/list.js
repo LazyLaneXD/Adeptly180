@@ -3,10 +3,10 @@
   const type = app.dataset.type, label = app.dataset.label;
   const user = await A.ensureUser();
   document.getElementById('top').replaceWith(A.topbar(user));
-  const editor = type === 'opdf' ? '/deck' : '/editor';
-  const typeLabel = type === 'opdf' ? 'Presentation' : 'Document';
+  const editor = type === 'opdf' ? '/deck' : type === 'code' ? '/code' : '/editor';
+  const typeLabel = type === 'opdf' ? 'Presentation' : type === 'code' ? 'Code' : 'Document';
   const create = A.el('button', {
-    class: 'btn', text: type === 'opdf' ? '+ New presentation' : '+ New document', onclick: async () => {
+    class: 'btn', text: type === 'opdf' ? '+ New presentation' : type === 'code' ? '+ New code file' : '+ New document', onclick: async () => {
       create.disabled = true;
       try { const r = await A.api('POST', '/docs', { type }); location.href = `${editor}?id=${r.doc.id}`; } catch (e) { alert(e.message); create.disabled = false; }
     },

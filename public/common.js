@@ -96,7 +96,8 @@
 
   A.topbar = function (user, extra) {
     const bar = A.el('div', { class: 'top' }, A.el('a', { class: 'logo', href: '/', text: 'Adeptly 180' }),
-      A.el('a', { href: '/otdf', text: 'OTDF' }), A.el('a', { href: '/opdf', text: 'OPDF' }), A.el('span', { class: 'sp' }));
+      A.el('a', { href: '/otdf', text: 'OTDF' }), A.el('a', { href: '/opdf', text: 'OPDF' }),
+      A.el('a', { href: '/adeptcode', text: 'ADEPTCODE' }), A.el('span', { class: 'sp' }));
     if (user) bar.append(A.el('span', { class: 'who', text: user.name }));
     if (extra) bar.append(extra);
     return bar;
