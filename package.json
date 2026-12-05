@@ -1,0 +1,12 @@
+{
+  "name": "adeptly180",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Adeptly 180 - OTDF (docs) and OPDF (slides) with live collaboration",
+  "scripts": {
+    "dev": "node server.js",
+    "start": "node server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": { "node": ">=18" }
+}

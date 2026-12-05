@@ -1,1 +1,24 @@
-# Adeptly180
+# Adeptly 180
+
+Calm black-and-white home page with two apps:
+
+- **OTDF** – a Google Docs–style rich-text editor (fonts, sizes, colors, lists, tables, images, links…), autosaved on the server, with a list of all your past documents.
+- **OPDF** – a Google Slides–style editor (text boxes, shapes, images, backgrounds, reordering) with a full-screen **Present** mode.
+
+Both support **live collaboration**: press **Invite**, enter your friend's name and email, and the server emails them a join link through [EmailJS](https://www.emailjs.com/). Once they accept, you both edit the same document and see each other's changes within ~1.5 s. Everything is stored and served from the server (Vercel serverless functions in `api/`, logic in `lib/`).
+
+Collaboration notes: Vercel has no WebSockets, so clients poll. Documents are last-write-wins; slides are merged per slide, so editing different slides at the same time never conflicts.
+
+## Deploy on Vercel
+
+1. Import the repo in Vercel (no build step needed).
+2. Add an Upstash Redis database from the Vercel Marketplace (sets `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`). Without it a temporary file store is used, which is **not** durable on Vercel.
+3. Add the environment variables from `.env.example`: `EMAILJS_SERVICE_ID`, `EMAILJS_TEMPLATE_ID`, `EMAILJS_PUBLIC_KEY`, `EMAILJS_PRIVATE_KEY` (never commit the private key). In EmailJS → Account → Security, enable calls from non-browser (server) environments.
+4. The EmailJS template receives: `to_name`, `to_email`, `from_name`, `doc_title`, `doc_type`, `link`, `message`.
+
+## Local development
+
+```
+npm run dev   # http://localhost:3000
+npm test
+```
