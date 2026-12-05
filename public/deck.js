@@ -15,6 +15,7 @@
   let slides = doc.content.slides, rev = doc.rev;
   let curId = slides[0].id, selEl = null, busy = false, saving = false, titleDirty = false;
   let lastDragEnd = 0, lastSelChange = 0, lastTypeAt = 0;
+  let editing = null;
   const markTyping = () => { lastTypeAt = Date.now(); };
   const dirty = new Set(), deleted = new Set();
   let orderDirty = false, scale = 1;
@@ -253,7 +254,20 @@
     addEventListener('pointermove', mv); addEventListener('pointerup', up); addEventListener('pointercancel', up);
   }
 
+  function commitEdit() {
+    if (!editing) return;
+    const { e, node } = editing;
+    editing = null;
+    busy = false;
+    const t = (node.innerText || '').replace(/\n$/, '');
+    // Re-resolve by id: a save/sync merge may have replaced the slide objects mid-edit.
+    const live = cur().elements.find((x) => x.id === e.id) || e;
+    if (t !== live.text) { live.text = t.slice(0, 20000); touch(); }
+  }
+
   function startEdit(e, node) {
+    if (editing && editing.node === node) return;
+    commitEdit();
     busy = true;
     node.classList.add('editing');
     const rz = node.querySelector('.rz');
@@ -273,18 +287,25 @@
       prevSel.addRange(r);
     }
     node.addEventListener('input', markTyping);
+    editing = { e, node };
     const done = () => {
       node.removeEventListener('blur', done);
-      busy = false;
-      const t = node.innerText.replace(/\n$/, '');
-      // Re-resolve by id: a save/sync merge may have replaced the slide objects mid-edit.
-      const live = cur().elements.find((x) => x.id === e.id) || e;
-      if (t !== live.text) { live.text = t.slice(0, 20000); touch(); }
-      renderAll();
+      // Blur is unreliable here: clicking the slide background re-renders and removes
+      // this node, and removed nodes never fire blur. The real commit already happened
+      // in commitEdit() via the capture-phase pointerdown below.
+      if (editing && editing.node === node) commitEdit();
+      if (node.isConnected) renderAll();
     };
     node.addEventListener('blur', done);
     node.addEventListener('keydown', (k) => { if (k.key === 'Escape') node.blur(); });
   }
+
+  // Commit any open text edit BEFORE anything else handles the click: slide-background
+  // clicks, thumbnails, and toolbar buttons all re-render, which would otherwise destroy
+  // the editing node without firing blur and silently discard the typed text.
+  document.addEventListener('pointerdown', (ev) => {
+    if (editing && !editing.node.contains(ev.target)) commitEdit();
+  }, true);
 
   addEventListener('keydown', (k) => {
     if (presenting) return;
