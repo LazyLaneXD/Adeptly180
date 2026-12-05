@@ -45,22 +45,51 @@
         try { resolve((await A.api('GET', '/me')).user); return; } catch (e) { if (e.status !== 401) { resolve(null); return; } localStorage.removeItem(TOKEN_KEY); }
       }
       modal((box, close) => {
-        const name = A.el('input', { placeholder: 'Your name', maxlength: '80' });
-        const email = A.el('input', { type: 'email', placeholder: 'you@example.com', maxlength: '200' });
+        let mode = 'login';
         const err = A.el('div', { class: 'msg err' });
-        const go = A.el('button', {
-          class: 'btn', text: 'Continue', onclick: async () => {
-            err.textContent = '';
-            try {
-              const r = await A.api('POST', '/session', { name: name.value, email: email.value });
-              localStorage.setItem(TOKEN_KEY, r.token);
-              close();
-              resolve(r.user);
-            } catch (e) { err.textContent = e.message; }
-          },
+        const name = A.el('input', { placeholder: 'Your name', maxlength: '80', autocomplete: 'name' });
+        const nameField = A.el('div', {}, A.el('label', { text: 'Name' }), name);
+        const email = A.el('input', { type: 'email', placeholder: 'you@example.com', maxlength: '200', autocomplete: 'email', required: 'required' });
+        const pass = A.el('input', { type: 'password', placeholder: 'Password', maxlength: '200', autocomplete: 'current-password', required: 'required' });
+        const tabL = A.el('button', { type: 'button', class: 'tab sel', text: 'Log in' });
+        const tabS = A.el('button', { type: 'button', class: 'tab', text: 'Sign up' });
+        const go = A.el('button', { class: 'btn', type: 'submit', text: 'Log in' });
+        const setMode = (m) => {
+          mode = m;
+          err.textContent = '';
+          nameField.style.display = m === 'signup' ? '' : 'none';
+          tabL.classList.toggle('sel', m === 'login');
+          tabS.classList.toggle('sel', m === 'signup');
+          go.textContent = m === 'login' ? 'Log in' : 'Create account';
+          pass.setAttribute('autocomplete', m === 'login' ? 'current-password' : 'new-password');
+          pass.setAttribute('placeholder', m === 'login' ? 'Password' : 'Choose a password (6+ characters)');
+        };
+        tabL.addEventListener('click', () => setMode('login'));
+        tabS.addEventListener('click', () => setMode('signup'));
+        const form = A.el('form', {}, A.el('div', { class: 'tabs' }, tabL, tabS), err,
+          nameField, A.el('label', { text: 'Email' }), email, A.el('label', { text: 'Password' }), pass,
+          A.el('div', { class: 'row' }, go));
+        form.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          err.textContent = '';
+          go.disabled = true;
+          try {
+            const body = mode === 'login'
+              ? { email: email.value, password: pass.value }
+              : { name: name.value, email: email.value, password: pass.value };
+            const r = await A.api('POST', mode === 'login' ? '/auth/login' : '/auth/signup', body);
+            localStorage.setItem(TOKEN_KEY, r.token);
+            close();
+            resolve(r.user);
+          } catch (ex) {
+            err.textContent = ex.message;
+            if (ex.status === 409) setMode('login');
+          }
+          go.disabled = false;
         });
-        box.append(A.el('h3', { text: 'Welcome to Adeptly 180' }), A.el('p', { text: 'Tell us who you are so collaborators can see your name.' }),
-          A.el('label', { text: 'Name' }), name, A.el('label', { text: 'Email' }), email, err, A.el('div', { class: 'row' }, go));
+        setMode('login');
+        box.append(A.el('h3', { text: 'Welcome to Adeptly 180' }),
+          A.el('p', { text: 'Log in or create an account — your documents stay tied to your account, so they are always here when you come back.' }), form);
       });
     });
   };
@@ -73,22 +102,69 @@
     return bar;
   };
 
+  A.copyText = async function (t) {
+    try { await navigator.clipboard.writeText(t); return true; } catch { /* fall through */ }
+    const ta = A.el('textarea', { style: 'position:fixed;opacity:0;pointer-events:none' });
+    ta.value = t;
+    document.body.append(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch { /* ignore */ }
+    ta.remove();
+    return ok;
+  };
+
+  // Renders collaborator chips with online dots + typing state.
+  // people: [{ id, name, typing }] from the sync endpoint. Returns a "who is typing" label.
+  A.renderPeople = function (container, doc, people, selfId) {
+    container.textContent = '';
+    const byId = new Map((people || []).map((p) => [p.id, p]));
+    const members = [{ id: doc.ownerId, name: doc.owner }, ...(doc.collaborators || [])];
+    for (const p of members) {
+      const st = byId.get(p.id);
+      const chip = A.el('span', {
+        class: 'chip' + (st && st.typing ? ' typing' : ''),
+        title: p.name + (st ? (st.typing ? ' — typing…' : ' — online now') : ''),
+        text: A.initials(p.name),
+      });
+      if (st) chip.append(A.el('i', { class: 'dot' }));
+      container.append(chip);
+    }
+    const typing = members.filter((p) => p.id !== selfId && byId.get(p.id) && byId.get(p.id).typing).map((p) => p.name);
+    if (!typing.length) return '';
+    return typing.length === 1 ? `${typing[0]} is typing…` : `${typing.slice(0, -1).join(', ')} and ${typing[typing.length - 1]} are typing…`;
+  };
+
   A.shareDialog = function (docId) {
     modal((box, close) => {
       const name = A.el('input', { placeholder: "Friend's name", maxlength: '80' });
       const email = A.el('input', { type: 'email', placeholder: "friend@example.com", maxlength: '200' });
       const msg = A.el('div', { class: 'msg' });
+      const linkBox = A.el('div', { class: 'sharelink', style: 'display:none' });
       const send = A.el('button', {
         class: 'btn', text: 'Send invite', onclick: async () => {
           msg.className = 'msg'; msg.textContent = 'Sending…';
+          linkBox.style.display = 'none';
           try {
             const r = await A.api('POST', `/docs/${docId}/invite`, { friendName: name.value, friendEmail: email.value });
-            msg.textContent = r.emailSent ? 'Invite emailed! They can join once they click the link.' : `Email could not be sent (${r.error || 'unknown error'}). Share this link instead: ${r.link}`;
+            msg.className = r.emailSent ? 'msg' : 'msg err';
+            msg.textContent = r.emailSent
+              ? 'Invite emailed! They can join once they click the link. You can also share it directly:'
+              : `Email could not be sent (${r.error || 'unknown error'}). Share this link instead:`;
+            const copy = A.el('button', {
+              class: 'btn small ghost', text: 'Copy link', onclick: async (ev) => {
+                ev.preventDefault();
+                ev.target.textContent = (await A.copyText(r.link)) ? 'Copied!' : 'Copy failed';
+              },
+            });
+            linkBox.textContent = '';
+            linkBox.append(A.el('a', { href: r.link, target: '_blank', rel: 'noopener noreferrer', text: r.link }), copy);
+            linkBox.style.display = 'flex';
           } catch (e) { msg.className = 'msg err'; msg.textContent = e.message; }
         },
       });
       box.append(A.el('h3', { text: 'Invite a friend' }), A.el('p', { text: 'They get an email with a link; once they open and accept it you can edit together live.' }),
-        A.el('label', { text: "Friend's name" }), name, A.el('label', { text: "Friend's email" }), email, msg,
+        A.el('label', { text: "Friend's name" }), name, A.el('label', { text: "Friend's email" }), email, msg, linkBox,
         A.el('div', { class: 'row' }, A.el('button', { class: 'btn ghost', text: 'Close', onclick: close }), send));
     });
   };

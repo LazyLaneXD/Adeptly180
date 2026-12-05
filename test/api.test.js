@@ -16,11 +16,32 @@ async function call(method, path, body, token) {
   });
   return { status: res.status, json: await res.json() };
 }
-const signup = async (name, email) => (await call('POST', '/api/session', { name, email })).json;
+const signup = async (name, email) => {
+  let r = await call('POST', '/api/auth/signup', { name, email, password: 'secret123' });
+  if (r.status === 409) r = await call('POST', '/api/auth/login', { email, password: 'secret123' });
+  return r.json;
+};
 
-test('requires auth and validates sessions', async () => {
+test('requires auth and validates accounts', async () => {
   assert.strictEqual((await call('GET', '/api/docs')).status, 401);
-  assert.strictEqual((await call('POST', '/api/session', { name: 'A', email: 'bad' })).status, 400);
+  assert.strictEqual((await call('POST', '/api/auth/signup', { name: 'A', email: 'bad', password: 'secret123' })).status, 400);
+  assert.strictEqual((await call('POST', '/api/auth/signup', { name: 'A', email: 'a@b.co', password: 'short' })).status, 400);
+  assert.strictEqual((await call('POST', '/api/auth/signup', { name: '', email: 'a@b.co', password: 'secret123' })).status, 400);
+  assert.strictEqual((await call('POST', '/api/auth/login', { email: 'ghost@b.co', password: 'secret123' })).status, 401);
+});
+
+test('accounts remember users and their documents across logins', async () => {
+  const email = 'carol@example.com';
+  const s1 = (await call('POST', '/api/auth/signup', { name: 'Carol', email, password: 'pw123456' })).json;
+  assert.ok(s1.token);
+  assert.strictEqual((await call('POST', '/api/auth/signup', { name: 'Carol Again', email, password: 'pw123456' })).status, 409);
+  await call('POST', '/api/docs', { type: 'otdf', title: 'Keep me' }, s1.token);
+  // Fresh login (new token) must return the same account and its documents
+  const s2 = (await call('POST', '/api/auth/login', { email, password: 'pw123456' })).json;
+  assert.strictEqual(s2.user.id, s1.user.id);
+  assert.strictEqual(s2.user.name, 'Carol');
+  assert.deepStrictEqual((await call('GET', '/api/docs?type=otdf', null, s2.token)).json.docs.map((d) => d.title), ['Keep me']);
+  assert.strictEqual((await call('POST', '/api/auth/login', { email, password: 'wrong-pass' })).status, 401);
 });
 
 test('create, edit and list documents; other users cannot see them', async () => {
@@ -57,4 +78,35 @@ test('invite flow lets a friend join and edit; only owner deletes', async () => 
   assert.strictEqual(put.json.doc.content.slides[1].bg, '#112233');
   assert.strictEqual((await call('DELETE', '/api/docs/' + id, null, b.token)).status, 403);
   assert.strictEqual((await call('DELETE', '/api/docs/' + id, null, a.token)).status, 200);
+});
+
+test('sync endpoint reports presence and doc changes', async () => {
+  const a = await signup('Ann', 'ann@example.com');
+  const b = await signup('Bob', 'bob@example.com');
+  const { json } = await call('POST', '/api/docs', { type: 'otdf' }, a.token);
+  const id = json.doc.id;
+
+  // Bob is not a member yet -> cannot sync
+  assert.strictEqual((await call('POST', `/api/docs/${id}/sync`, { rev: 1, typing: false }, b.token)).status, 404);
+
+  // Ann syncs as typing at the current rev -> unchanged, presence lists her typing
+  let r = await call('POST', `/api/docs/${id}/sync`, { rev: json.doc.rev, typing: true }, a.token);
+  assert.strictEqual(r.json.unchanged, true);
+  assert.deepStrictEqual(r.json.people.map((p) => [p.name, p.typing]), [['Ann', true]]);
+
+  // Ann stops typing -> flag clears on the next heartbeat
+  r = await call('POST', `/api/docs/${id}/sync`, { rev: json.doc.rev, typing: false }, a.token);
+  assert.deepStrictEqual(r.json.people.map((p) => [p.name, p.typing]), [['Ann', false]]);
+
+  // Ann edits the doc; Bob (once a member) sees the new rev + doc via sync
+  const inv = await call('POST', `/api/docs/${id}/invite`, { friendName: 'Bob', friendEmail: 'bob@example.com' }, a.token);
+  const token = new URL(inv.json.link).searchParams.get('token');
+  await call('POST', `/api/invites/${token}/accept`, null, b.token);
+  await call('PUT', '/api/docs/' + id, { html: '<p>new</p>' }, a.token);
+  r = await call('POST', `/api/docs/${id}/sync`, { rev: 1, typing: true }, b.token);
+  assert.strictEqual(r.json.unchanged, undefined);
+  assert.strictEqual(r.json.doc.rev, 2);
+  assert.strictEqual(r.json.doc.content.html, '<p>new</p>');
+  const names = r.json.people.map((p) => p.name).sort();
+  assert.deepStrictEqual(names, ['Ann', 'Bob']);
 });

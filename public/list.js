@@ -4,18 +4,41 @@
   const user = await A.ensureUser();
   document.getElementById('top').replaceWith(A.topbar(user));
   const editor = type === 'opdf' ? '/deck' : '/editor';
-  const grid = A.el('div', { class: 'grid' });
+  const typeLabel = type === 'opdf' ? 'Presentation' : 'Document';
   const create = A.el('button', {
     class: 'btn', text: type === 'opdf' ? '+ New presentation' : '+ New document', onclick: async () => {
       create.disabled = true;
       try { const r = await A.api('POST', '/docs', { type }); location.href = `${editor}?id=${r.doc.id}`; } catch (e) { alert(e.message); create.disabled = false; }
     },
   });
-  app.append(A.el('h2', { text: label }), create, grid);
+  app.append(A.el('h2', { text: label }), create);
+  let docs;
   try {
-    const { docs } = await A.api('GET', '/docs?type=' + type);
-    if (!docs.length) grid.append(A.el('p', { class: 'empty', text: 'Nothing here yet — create your first one.' }));
-    docs.forEach((d) => grid.append(A.el('a', { class: 'card', href: `${editor}?id=${d.id}` },
-      A.el('b', { text: d.title }), A.el('span', { text: (d.shared ? 'Shared · ' : '') + 'Edited ' + A.fmtDate(d.updatedAt) }))));
-  } catch (e) { grid.append(A.el('p', { class: 'empty', text: e.message })); }
+    ({ docs } = await A.api('GET', '/docs?type=' + type));
+  } catch (e) {
+    app.append(A.el('p', { class: 'empty', text: e.message }));
+    return;
+  }
+  if (!docs.length) {
+    app.append(A.el('p', { class: 'empty', text: 'Nothing here yet — create your first one.' }));
+    return;
+  }
+  const card = (d) => {
+    const badges = [A.el('i', { class: 'badge', text: typeLabel })];
+    if (d.shared) badges.push(A.el('i', { class: 'badge shared', text: 'Shared' }));
+    if (!d.isOwner) badges.push(A.el('i', { class: 'badge from', text: 'from ' + d.owner }));
+    return A.el('a', { class: 'card', href: `${editor}?id=${d.id}` },
+      A.el('b', { text: d.title }),
+      A.el('span', { class: 'badges' }, badges),
+      A.el('span', { class: 'meta', text: (d.isOwner ? 'Owned by me' : 'By ' + d.owner) + ' · Edited ' + A.fmtDate(d.updatedAt) }));
+  };
+  const section = (title, list) => {
+    if (!list.length) return;
+    app.append(A.el('h3', { class: 'sect', text: `${title} (${list.length})` }));
+    const grid = A.el('div', { class: 'grid' });
+    list.forEach((d) => grid.append(card(d)));
+    app.append(grid);
+  };
+  section('Owned by me', docs.filter((d) => d.isOwner));
+  section('Shared with me', docs.filter((d) => !d.isOwner));
 })();

@@ -14,6 +14,8 @@
 
   let slides = doc.content.slides, rev = doc.rev;
   let curId = slides[0].id, selEl = null, busy = false, saving = false, titleDirty = false;
+  let lastDragEnd = 0, lastSelChange = 0, lastTypeAt = 0;
+  const markTyping = () => { lastTypeAt = Date.now(); };
   const dirty = new Set(), deleted = new Set();
   let orderDirty = false, scale = 1;
   const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
@@ -43,7 +45,12 @@
       if (interactive) {
         if (e.id === selEl) { n.classList.add('sel'); n.append(A.el('div', { class: 'rz' })); }
         n.addEventListener('pointerdown', (ev) => startDrag(ev, e, n));
-        if (e.type === 'text') n.addEventListener('dblclick', () => startEdit(e, n));
+        if (e.type === 'text') {
+          n.addEventListener('dblclick', () => startEdit(e, n));
+          n.addEventListener('click', () => {
+            if (selEl === e.id && !n.classList.contains('editing') && Date.now() - lastDragEnd > 250 && Date.now() - lastSelChange > 350) startEdit(e, n);
+          });
+        }
       }
       root.append(n);
     });
@@ -77,7 +84,7 @@
 
   /* ---- dirty tracking & saving ---- */
   const queueSave = A.debounce(save, 400);
-  function touch(slideId) { dirty.add(slideId || curId); status.textContent = 'Editing…'; queueSave(); }
+  function touch(slideId) { dirty.add(slideId || curId); markTyping(); status.textContent = 'Editing…'; queueSave(); }
 
   async function save() {
     if (saving) { queueSave(); return; }
@@ -110,7 +117,12 @@
     const baseOrder = orderDirty ? slides.map((s) => s.id) : remote.content.slides.map((s) => s.id);
     baseOrder.forEach((sid) => {
       if (dirty.has(sid) && local.has(sid)) out.set(sid, local.get(sid));
-      else if (rem.has(sid)) out.set(sid, rem.get(sid));
+      else if (rem.has(sid)) {
+        // Keep the local object when nothing actually changed, so open edit/drag
+        // sessions don't lose their object identity mid-flight.
+        const l = local.get(sid), r = rem.get(sid);
+        out.set(sid, l && JSON.stringify(l) === JSON.stringify(r) ? l : r);
+      }
     });
     rem.forEach((s, sid) => { if (!out.has(sid) && !deleted.has(sid)) out.set(sid, s); });
     local.forEach((s, sid) => { if (dirty.has(sid) && !out.has(sid)) out.set(sid, s); });
@@ -118,22 +130,25 @@
     if (next.length) slides = next;
     if (!slides.some((s) => s.id === curId)) { curId = slides[0].id; selEl = null; }
     if (selEl && !cur().elements.some((e) => e.id === selEl)) selEl = null;
-    renderPeople(remote);
+    curDoc = remote;
+    renderPeople();
     if (document.activeElement !== title) title.value = remote.title;
     if (JSON.stringify(slides) + curId + selEl !== before) { renderAll(); if (presenting) drawPresent(); }
   }
 
   /* ---- header ---- */
   const title = A.el('input', { class: 'title-in', value: doc.title, maxlength: '200', 'aria-label': 'Title' });
+  const badge = A.el('span', { class: 'badge', text: 'Presentation' });
   const status = A.el('span', { class: 'status', text: 'Saved' });
+  const typingEl = A.el('span', { class: 'typing-label' });
   const people = A.el('div', { class: 'people' });
-  function renderPeople(d) {
-    people.textContent = '';
-    [{ name: d.owner }, ...d.collaborators].forEach((p) => people.append(A.el('span', { class: 'chip', title: p.name, text: A.initials(p.name) })));
+  let curDoc = doc, lastPeople = [];
+  function renderPeople() {
+    typingEl.textContent = A.renderPeople(people, curDoc, lastPeople, user.id);
   }
-  renderPeople(doc);
-  title.addEventListener('input', () => { titleDirty = true; document.title = title.value + ' - Adeptly 180'; status.textContent = 'Editing…'; queueSave(); });
-  bar.append(title, status, A.el('span', { style: 'flex:1' }), people,
+  renderPeople();
+  title.addEventListener('input', () => { titleDirty = true; markTyping(); document.title = title.value + ' - Adeptly 180'; status.textContent = 'Editing…'; queueSave(); });
+  bar.append(title, badge, status, typingEl, A.el('span', { style: 'flex:1' }), people,
     A.el('button', { class: 'btn small ghost', text: '▶ Present', onclick: () => present() }),
     A.el('button', { class: 'btn small', text: 'Invite', onclick: () => A.shareDialog(id) }));
 
@@ -141,9 +156,15 @@
   const FONTS = ['Arial', 'Times New Roman', 'Georgia', 'Courier New', 'Verdana', 'Trebuchet MS', 'Roboto', 'Open Sans', 'Lato', 'Montserrat', 'Merriweather', 'Playfair Display', 'Lora', 'Oswald', 'Pacifico', 'Source Code Pro'];
   const tb = (label, fn, tip) => A.el('button', { text: label, title: tip || label, onclick: fn });
   const sep = () => A.el('span', { class: 'sep' });
+  const tl = (t) => A.el('span', { class: 'tl', text: t });
   const newEl = (extra) => {
     const e = Object.assign({ id: uid(), x: 300, y: 200, w: 300, h: 100 }, extra);
-    cur().elements.push(e); selEl = e.id; touch(); renderAll(); return e;
+    cur().elements.push(e); selEl = e.id; touch(); renderAll();
+    if (e.type === 'text') {
+      const node = stageWrap.querySelector(`[data-id="${e.id}"]`);
+      if (node) { startEdit(e, node); document.execCommand('selectAll', false); }
+    }
+    return e;
   };
   const mod = (fn) => { const e = selected(); if (!e) return; fn(e); touch(); renderAll(); };
   const fontSel = A.el('select', { title: 'Font', style: 'width:130px', onchange: (ev) => mod((e) => { if (e.type === 'text') e.font = ev.target.value; }) });
@@ -165,6 +186,7 @@
     [slides[i], slides[j]] = [slides[j], slides[i]]; orderDirty = true; touch(); renderAll();
   };
   tools.append(
+    tl('Slides'),
     tb('+ Slide', () => {
       const s = { id: uid(), bg: '#ffffff', elements: [] };
       slides.splice(slides.findIndex((x) => x.id === curId) + 1, 0, s); curId = s.id; selEl = null; orderDirty = true; touch(s.id); renderAll();
@@ -179,14 +201,16 @@
       deleted.add(curId); dirty.delete(curId); slides.splice(i, 1); curId = slides[Math.min(i, slides.length - 1)].id; selEl = null; orderDirty = true; touch(); renderAll();
     }),
     tb('↑', () => move(-1), 'Move slide up'), tb('↓', () => move(1), 'Move slide down'), bgIn, sep(),
+    tl('Add'),
     tb('Text', () => newEl({ type: 'text', text: 'Text', font: 'Arial', size: 28, color: '#000000', bold: false, italic: false, align: 'left' }), 'Add text box'),
     tb('▭', () => newEl({ type: 'rect', fill: '#111111', w: 240, h: 140 }), 'Add rectangle'),
     tb('◯', () => newEl({ type: 'ellipse', fill: '#888888', w: 200, h: 200 }), 'Add ellipse'),
     tb('Image URL', () => { const u = prompt('Image URL (https://…)'); if (u && /^https:\/\//i.test(u)) newEl({ type: 'image', src: u, w: 400, h: 300 }); }),
     tb('Upload', () => fileIn.click(), 'Upload image'), fileIn, sep(),
-    fontSel, sizeIn, colorIn,
+    tl('Format'), fontSel, sizeIn, colorIn,
     tb('B', () => mod((e) => { e.bold = !e.bold; }), 'Bold'), tb('I', () => mod((e) => { e.italic = !e.italic; }), 'Italic'),
     tb('⇤', () => mod((e) => { e.align = 'left'; }), 'Left'), tb('↔', () => mod((e) => { e.align = 'center'; }), 'Center'), tb('⇥', () => mod((e) => { e.align = 'right'; }), 'Right'), sep(),
+    tl('Arrange'),
     tb('To front', () => mod((e) => { const a = cur().elements; a.splice(a.indexOf(e), 1); a.push(e); })),
     tb('To back', () => mod((e) => { const a = cur().elements; a.splice(a.indexOf(e), 1); a.unshift(e); })),
     tb('Delete', () => deleteSel(), 'Delete selected element'));
@@ -206,7 +230,11 @@
     const isResize = ev.target.classList.contains('rz');
     const changedSel = selEl !== e.id;
     selEl = e.id;
-    if (changedSel) { renderStage(); syncTools(); node = stageWrap.querySelector(`[data-id="${e.id}"]`); }
+    if (changedSel) {
+      lastSelChange = Date.now();
+      renderStage(); syncTools(); node = stageWrap.querySelector(`[data-id="${e.id}"]`);
+      if (e.type === 'text') status.textContent = 'Selected — click again, press Enter, or double-click to edit';
+    }
     busy = true;
     const sx = ev.clientX, sy = ev.clientY, ox = e.x, oy = e.y, ow = e.w, oh = e.h;
     let moved = false;
@@ -218,24 +246,40 @@
       node.style.cssText = node.style.cssText.replace(/left:[^;]+;top:[^;]+;width:[^;]+;height:[^;]+/, `left:${e.x}px;top:${e.y}px;width:${e.w}px;height:${e.h}px`);
     };
     const up = () => {
-      removeEventListener('pointermove', mv); removeEventListener('pointerup', up);
+      removeEventListener('pointermove', mv); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
       busy = false;
-      if (moved) { touch(); renderAll(); }
+      if (moved) { lastDragEnd = Date.now(); touch(); renderAll(); }
     };
-    addEventListener('pointermove', mv); addEventListener('pointerup', up);
+    addEventListener('pointermove', mv); addEventListener('pointerup', up); addEventListener('pointercancel', up);
   }
 
   function startEdit(e, node) {
     busy = true;
     node.classList.add('editing');
+    const rz = node.querySelector('.rz');
+    if (rz) rz.remove();
     node.contentEditable = 'plaintext-only';
     if (node.contentEditable !== 'plaintext-only') node.contentEditable = 'true';
+    // focus() resets the caret to the start, so check the existing selection first
+    // (keeps the word selected by a double-click); otherwise place the caret at the end.
+    const prevSel = getSelection();
+    const selInside = prevSel.rangeCount > 0 && node.contains(prevSel.anchorNode);
     node.focus();
+    if (!selInside) {
+      const r = document.createRange();
+      r.selectNodeContents(node);
+      r.collapse(false);
+      prevSel.removeAllRanges();
+      prevSel.addRange(r);
+    }
+    node.addEventListener('input', markTyping);
     const done = () => {
       node.removeEventListener('blur', done);
       busy = false;
       const t = node.innerText.replace(/\n$/, '');
-      if (t !== e.text) { e.text = t.slice(0, 20000); touch(); }
+      // Re-resolve by id: a save/sync merge may have replaced the slide objects mid-edit.
+      const live = cur().elements.find((x) => x.id === e.id) || e;
+      if (t !== live.text) { live.text = t.slice(0, 20000); touch(); }
       renderAll();
     };
     node.addEventListener('blur', done);
@@ -249,6 +293,15 @@
     if (!e) return;
     const step = k.shiftKey ? 10 : 1;
     if (k.key === 'Delete' || k.key === 'Backspace') { k.preventDefault(); deleteSel(); }
+    else if (e.type === 'text' && k.key === 'Enter') {
+      k.preventDefault();
+      const node = stageWrap.querySelector(`[data-id="${e.id}"]`);
+      if (node) startEdit(e, node);
+    } else if (e.type === 'text' && k.key.length === 1 && !k.ctrlKey && !k.metaKey && !k.altKey) {
+      k.preventDefault();
+      const node = stageWrap.querySelector(`[data-id="${e.id}"]`);
+      if (node) { startEdit(e, node); document.execCommand('insertText', false, k.key); }
+    }
     else if (k.key.startsWith('Arrow')) {
       k.preventDefault();
       if (k.key === 'ArrowLeft') e.x -= step; if (k.key === 'ArrowRight') e.x += step; if (k.key === 'ArrowUp') e.y -= step; if (k.key === 'ArrowDown') e.y += step;
@@ -292,17 +345,22 @@
     document.addEventListener('fullscreenchange', fsc);
   }
 
-  /* ---- live updates ---- */
-  setInterval(async () => {
-    if (busy || saving || document.hidden) return;
+  /* ---- live updates + presence (who's online / typing) ---- */
+  const sync = async () => {
+    if (saving || document.hidden) return;
     try {
-      const r = await A.api('GET', `/docs/${id}?since=${rev}`);
-      if (r.unchanged || busy || saving) return;
+      const r = await A.api('POST', `/docs/${id}/sync`, { typing: Date.now() - lastTypeAt < 4000, rev });
+      if (!r.unchanged && r.doc) curDoc = r.doc;
+      lastPeople = r.people || [];
+      renderPeople();
+      if (r.unchanged || busy) return;
       rev = r.doc.rev;
       merge(r.doc);
       status.textContent = 'Updated live';
     } catch { /* retry next tick */ }
-  }, 1500);
+  };
+  setInterval(sync, 2000);
+  setTimeout(sync, 400);
 
   addEventListener('beforeunload', (e) => { if (dirty.size || deleted.size || orderDirty || titleDirty) { e.preventDefault(); e.returnValue = ''; } });
   renderAll();

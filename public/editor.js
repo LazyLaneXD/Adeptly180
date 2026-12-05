@@ -12,9 +12,12 @@
   if (doc.type !== 'otdf') { location.href = '/deck?id=' + id; return; }
   document.title = doc.title + ' - Adeptly 180';
 
-  let rev = doc.rev, dirty = false, saving = false, titleDirty = false;
+  let rev = doc.rev, dirty = false, saving = false, titleDirty = false, lastTypeAt = 0;
+  const markTyping = () => { lastTypeAt = Date.now(); };
   const title = A.el('input', { class: 'title-in', value: doc.title, maxlength: '200', 'aria-label': 'Title' });
+  const badge = A.el('span', { class: 'badge', text: 'Document' });
   const status = A.el('span', { class: 'status', text: 'Saved' });
+  const typingEl = A.el('span', { class: 'typing-label' });
   const people = A.el('div', { class: 'people' });
   const share = A.el('button', { class: 'btn small', text: 'Invite', onclick: () => A.shareDialog(id) });
   const dl = A.el('button', { class: 'btn small ghost', text: 'Download', onclick: () => {
@@ -23,13 +26,13 @@
     a.click(); URL.revokeObjectURL(a.href);
   } });
   const print = A.el('button', { class: 'btn small ghost', text: 'Print', onclick: () => window.print() });
-  bar.append(title, status, A.el('span', { class: 'status', style: 'flex:1' }), people, dl, print, share);
+  bar.append(title, badge, status, typingEl, A.el('span', { class: 'status', style: 'flex:1' }), people, dl, print, share);
 
-  function renderPeople(d) {
-    people.textContent = '';
-    [{ name: d.owner }, ...d.collaborators].forEach((p) => people.append(A.el('span', { class: 'chip', title: p.name, text: A.initials(p.name) })));
+  let curDoc = doc, lastPeople = [];
+  function renderPeople() {
+    typingEl.textContent = A.renderPeople(people, curDoc, lastPeople, user.id);
   }
-  renderPeople(doc);
+  renderPeople();
   page.innerHTML = A.sanitizeHtml(doc.content.html);
 
   /* ---- toolbar ---- */
@@ -47,6 +50,7 @@
   const cmd = (c, v) => run(() => document.execCommand(c, false, v));
   const btn = (label, c, v, tip) => A.el('button', { text: label, title: tip || c, onmousedown: (e) => e.preventDefault(), onclick: () => cmd(c, v) });
   const sep = () => A.el('span', { class: 'sep' });
+  const tl = (t) => A.el('span', { class: 'tl', text: t });
   const select = (opts, onchange, tip, width) => {
     const s = A.el('select', { title: tip, style: width ? `width:${width}px` : '' });
     opts.forEach(([v, l]) => s.append(A.el('option', { value: v, text: l })));
@@ -65,14 +69,16 @@
   const fg = A.el('input', { type: 'color', value: '#000000', title: 'Text color', oninput: (e) => cmd('foreColor', e.target.value) });
   const hl = A.el('input', { type: 'color', value: '#ffff00', title: 'Highlight', oninput: (e) => cmd('hiliteColor', e.target.value) });
   tools.append(
-    btn('↶', 'undo', null, 'Undo'), btn('↷', 'redo', null, 'Redo'), sep(), styleSel, fontSel, sizeSel, sep(),
+    tl('History'), btn('↶', 'undo', null, 'Undo'), btn('↷', 'redo', null, 'Redo'), sep(),
+    tl('Style'), styleSel, fontSel, sizeSel, sep(),
     A.el('button', { text: 'B', title: 'Bold', style: 'font-weight:700', onmousedown: (e) => e.preventDefault(), onclick: () => cmd('bold') }),
     A.el('button', { text: 'I', title: 'Italic', style: 'font-style:italic', onmousedown: (e) => e.preventDefault(), onclick: () => cmd('italic') }),
     A.el('button', { text: 'U', title: 'Underline', style: 'text-decoration:underline', onmousedown: (e) => e.preventDefault(), onclick: () => cmd('underline') }),
     A.el('button', { text: 'S', title: 'Strikethrough', style: 'text-decoration:line-through', onmousedown: (e) => e.preventDefault(), onclick: () => cmd('strikeThrough') }),
     btn('x₂', 'subscript'), btn('x²', 'superscript'), fg, hl, sep(),
-    btn('⇤', 'justifyLeft', null, 'Align left'), btn('↔', 'justifyCenter', null, 'Center'), btn('⇥', 'justifyRight', null, 'Align right'), btn('☰', 'justifyFull', null, 'Justify'), sep(),
-    btn('• List', 'insertUnorderedList'), btn('1. List', 'insertOrderedList'), btn('⇥ Indent', 'indent'), btn('⇤ Outdent', 'outdent'), sep(),
+    tl('Align'), btn('⇤', 'justifyLeft', null, 'Align left'), btn('↔', 'justifyCenter', null, 'Center'), btn('⇥', 'justifyRight', null, 'Align right'), btn('☰', 'justifyFull', null, 'Justify'), sep(),
+    tl('Lists'), btn('• List', 'insertUnorderedList'), btn('1. List', 'insertOrderedList'), btn('⇥ Indent', 'indent'), btn('⇤ Outdent', 'outdent'), sep(),
+    tl('Insert'),
     A.el('button', { text: 'Link', onmousedown: (e) => e.preventDefault(), onclick: () => { const u = prompt('Link URL (https://…)'); if (u && /^(https?:|mailto:)/i.test(u)) cmd('createLink', u); } }),
     A.el('button', { text: 'Image', onmousedown: (e) => e.preventDefault(), onclick: () => { const u = prompt('Image URL (https://…)'); if (u && /^https:\/\//i.test(u)) cmd('insertImage', u); } }),
     A.el('button', { text: 'Table', onmousedown: (e) => e.preventDefault(), onclick: () => {
@@ -107,8 +113,38 @@
     if (dirty) queueSave();
   }
   const queueSave = A.debounce(save, 500);
-  page.addEventListener('input', () => { dirty = true; status.textContent = 'Editing…'; queueSave(); });
-  title.addEventListener('input', () => { titleDirty = true; dirty = true; document.title = title.value + ' - Adeptly 180'; queueSave(); });
+  page.addEventListener('input', () => { dirty = true; markTyping(); status.textContent = 'Editing…'; queueSave(); });
+  title.addEventListener('input', () => { titleDirty = true; dirty = true; markTyping(); document.title = title.value + ' - Adeptly 180'; queueSave(); });
+
+  /* ---- links: clickable popup inside the editor ---- */
+  let linkPop = null;
+  const closeLinkPop = () => { if (linkPop) { linkPop.remove(); linkPop = null; } };
+  page.addEventListener('click', (e) => {
+    const a = e.target.closest('a[href]');
+    if (!a || !page.contains(a)) { closeLinkPop(); return; }
+    e.preventDefault();
+    if (e.ctrlKey || e.metaKey) { window.open(a.href, '_blank', 'noopener'); return; }
+    closeLinkPop();
+    const href = a.getAttribute('href');
+    linkPop = A.el('div', { class: 'linkpop' },
+      A.el('span', { class: 'url', title: href, text: href }),
+      A.el('button', { text: 'Open', onclick: () => window.open(href, '_blank', 'noopener') }),
+      A.el('button', { text: 'Copy', onclick: async (ev) => { ev.target.textContent = (await A.copyText(href)) ? 'Copied' : 'Failed'; } }),
+      A.el('button', { text: 'Remove', onclick: () => {
+        a.replaceWith(...Array.from(a.childNodes));
+        closeLinkPop();
+        dirty = true; markTyping(); status.textContent = 'Editing…'; queueSave();
+      } }));
+    const r = a.getBoundingClientRect();
+    linkPop.style.left = Math.max(8, r.left + window.scrollX) + 'px';
+    linkPop.style.top = (r.bottom + window.scrollY + 6) + 'px';
+    document.body.append(linkPop);
+  });
+  document.addEventListener('click', (e) => {
+    if (linkPop && !linkPop.contains(e.target) && !(e.target.closest && e.target.closest('#page a'))) closeLinkPop();
+  });
+  addEventListener('keydown', (e) => { if (e.key === 'Escape') closeLinkPop(); });
+  addEventListener('scroll', closeLinkPop, true);
 
   /* ---- live updates from collaborators ---- */
   function caretOffset() {
@@ -126,14 +162,17 @@
       left -= n.length;
     }
   }
-  setInterval(async () => {
-    if (dirty || saving || document.hidden) return;
+  /* ---- live updates + presence (who's online / typing) ---- */
+  const sync = async () => {
+    if (saving || document.hidden) return;
     try {
-      const r = await A.api('GET', `/docs/${id}?since=${rev}`);
-      if (r.unchanged || dirty || saving) return;
+      const r = await A.api('POST', `/docs/${id}/sync`, { typing: Date.now() - lastTypeAt < 4000, rev });
+      if (!r.unchanged && r.doc) curDoc = r.doc;
+      lastPeople = r.people || [];
+      renderPeople();
+      if (r.unchanged || dirty) return;
       const d = r.doc;
       rev = d.rev;
-      renderPeople(d);
       if (document.activeElement !== title) title.value = d.title;
       const incoming = A.sanitizeHtml(d.content.html);
       const off = caretOffset();
@@ -141,7 +180,9 @@
       if (off !== null) restoreCaret(off);
       status.textContent = 'Updated live';
     } catch { /* retry next tick */ }
-  }, 1500);
+  };
+  setInterval(sync, 2000);
+  setTimeout(sync, 400);
 
   window.addEventListener('beforeunload', (e) => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
 })();
