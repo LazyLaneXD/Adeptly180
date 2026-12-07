@@ -153,6 +153,7 @@
   bar.append(title, badge, status, typingEl, A.el('span', { style: 'flex:1' }), people,
     A.el('button', { class: 'btn small ghost', text: '▶ Present', onclick: () => present() }),
     A.el('button', { class: 'btn small ghost', text: '🔗 Public view', onclick: () => A.publicLinkDialog(id, doc.isOwner, curDoc.public) }),
+    ...(doc.isOwner ? [A.el('button', { class: 'btn small', style: 'background:#1769d2;border-color:#1769d2', text: 'Assign to Classora', onclick: () => A.classoraAssignDialog(id, title.value, 'opdf') })] : []),
     A.el('button', { class: 'btn small', text: 'Invite', onclick: () => A.shareDialog(id) }),
     delBtn());
   function delBtn() {
