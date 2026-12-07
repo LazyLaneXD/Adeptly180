@@ -21,6 +21,7 @@
   const typingEl = A.el('span', { class: 'typing-label' });
   const people = A.el('div', { class: 'people' });
   const share = A.el('button', { class: 'btn small', text: 'Invite', onclick: () => A.shareDialog(id) });
+  const assign = doc.isOwner ? A.el('button', { class: 'btn small', style: 'background:#1769d2;border-color:#1769d2', text: 'Assign to Classora', onclick: () => A.classoraAssignDialog(id, title.value, 'otdf') }) : null;
   const dl = A.el('button', { class: 'btn small ghost', text: 'Download', onclick: () => {
     const blob = new Blob([`<!doctype html><meta charset="utf-8"><title>${title.value.replace(/[<&]/g, '')}</title>` + page.innerHTML], { type: 'text/html' });
     const a = A.el('a', { href: URL.createObjectURL(blob), download: (title.value || 'document') + '.html' });
@@ -29,7 +30,7 @@
   const print = A.el('button', { class: 'btn small ghost', text: 'Print', onclick: () => window.print() });
   bar.append(title, badge, status, typingEl, A.el('span', { class: 'status', style: 'flex:1' }), people, dl, print,
     A.el('button', { class: 'btn small ghost', text: '🔗 Public view', onclick: () => A.publicLinkDialog(id, doc.isOwner, curDoc.public) }),
-    share, delBtn());
+    ...(assign ? [assign] : []), share, delBtn());
   function delBtn() {
     const b = A.el('button', { class: 'btn small ghost danger', text: 'Delete' });
     if (!doc.isOwner) { b.disabled = true; b.title = 'Only the owner can delete this'; b.style.opacity = '.45'; b.style.cursor = 'not-allowed'; return b; }

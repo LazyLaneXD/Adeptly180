@@ -139,6 +139,45 @@ test('delete removes the doc for everyone; only the owner may delete', async () 
   assert.strictEqual((await call('GET', '/api/docs?type=otdf', null, b.token)).json.docs.length, 0);
 });
 
+test('Classora IDs create rooms, join codes, personal OCDF copies, turn-ins and grades', async () => {
+  const classoraSignup = (name, email, role) => call('POST', '/api/classora/auth/signup', { name, email, password: 'classora-pass-123', role });
+  const teacher = await classoraSignup('Teacher T', 'teacher@school.test', 'teacher');
+  const student = await classoraSignup('Student S', 'student@school.test', 'student');
+  const otherStudent = await classoraSignup('Student O', 'other@school.test', 'student');
+  assert.strictEqual(teacher.status, 200);
+  assert.strictEqual(student.status, 200);
+  assert.strictEqual((await call('POST', '/api/classora/classes', { name: 'Science 7' }, student.json.token)).status, 403);
+  const classroom = await call('POST', '/api/classora/classes', { name: 'Science 7' }, teacher.json.token);
+  assert.strictEqual(classroom.status, 200);
+  assert.ok(classroom.json.class.code);
+  assert.strictEqual((await call('POST', '/api/classora/join', { code: classroom.json.class.code }, student.json.token)).status, 200);
+
+  const adeptTeacher = await signup('Teacher T', 'teacher@school.test');
+  const source = await call('POST', '/api/docs', { type: 'otdf', title: 'Lab notes' }, adeptTeacher.token);
+  await call('PUT', '/api/docs/' + source.json.doc.id, { html: '<h2>Observe</h2><p>Record your result.</p>' }, adeptTeacher.token);
+  const assigned = await fetch(base + `/api/classora/classes/${classroom.json.class.id}/assignments`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + teacher.json.token, 'X-Adeptly-Authorization': 'Bearer ' + adeptTeacher.token },
+    body: JSON.stringify({ docId: source.json.doc.id }),
+  });
+  assert.strictEqual(assigned.status, 200);
+  const assignment = (await assigned.json()).assignment;
+  assert.strictEqual((await call('GET', '/api/classora/assignments/' + assignment.id, null, otherStudent.json.token)).status, 404);
+  const personal = await call('GET', '/api/classora/assignments/' + assignment.id, null, student.json.token);
+  assert.strictEqual(personal.json.work.content.html, '<h2>Observe</h2><p>Record your result.</p>');
+  assert.strictEqual((await call('PUT', `/api/classora/assignments/${assignment.id}/work`, { html: '<p>My result</p>', submit: true }, otherStudent.json.token)).status, 404);
+  assert.strictEqual((await call('PUT', `/api/classora/assignments/${assignment.id}/work`, { html: '<p>My result</p>', submit: true }, student.json.token)).status, 200);
+  assert.strictEqual((await call('PUT', `/api/classora/assignments/${assignment.id}/work`, { html: '<p>Change after turn-in</p>' }, student.json.token)).status, 409);
+  const teacherView = await call('GET', '/api/classora/classes/' + classroom.json.class.id, null, teacher.json.token);
+  const submission = teacherView.json.class.assignments[0].submissions[0];
+  assert.strictEqual(submission.content.html, '<p>My result</p>');
+  assert.strictEqual(Object.hasOwn(teacherView.json.class.students[0], 'email'), false);
+  const gradeResult = await call('POST', `/api/classora/classes/${classroom.json.class.id}/assignments/${assignment.id}/grade`, { studentId: student.json.user.id, score: 94, feedback: 'Clear observation' }, teacher.json.token);
+  assert.strictEqual(gradeResult.status, 200, JSON.stringify(gradeResult.json));
+  const graded = await call('GET', '/api/classora/assignments/' + assignment.id, null, student.json.token);
+  assert.strictEqual(graded.json.work.score, 94);
+  assert.strictEqual(graded.json.work.feedback, 'Clear observation');
+});
+
 test('public view: owner shares, anyone can read, no auth needed', async () => {
   const a = await signup('Fay', 'fay@example.com');
   const b = await signup('Gus', 'gus@example.com');
