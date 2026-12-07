@@ -103,6 +103,38 @@
     return bar;
   };
 
+  // Shows the public read-only link for a document: enables public sharing if
+  // needed (owner only), then offers a clickable link + Copy button.
+  A.publicLinkDialog = async function (docId, isOwner, isPublic) {
+    try {
+      if (!isPublic) {
+        if (!isOwner) throw new Error('Only the owner can share this publicly.');
+        await A.api('PUT', '/docs/' + docId, { public: true });
+      }
+      const link = location.origin + '/view?id=' + docId;
+      modal((box, close) => {
+        const copy = A.el('button', {
+          class: 'btn small ghost', text: 'Copy link', onclick: async (ev) => {
+            ev.preventDefault();
+            ev.target.textContent = (await A.copyText(link)) ? 'Copied!' : 'Copy failed';
+          },
+        });
+        const linkBox = A.el('div', { class: 'sharelink' },
+          A.el('a', { href: link, target: '_blank', rel: 'noopener noreferrer', text: link }), copy);
+        box.append(A.el('h3', { text: 'Public view' }),
+          A.el('p', { text: 'Anyone with this link can view a read-only copy — no account needed.' }),
+          linkBox, A.el('div', { class: 'row' }, A.el('button', { class: 'btn', text: 'Done', onclick: close })));
+      });
+      return true;
+    } catch (e) {
+      modal((box, close) => {
+        box.append(A.el('h3', { text: 'Public view' }), A.el('div', { class: 'msg err', text: e.message }),
+          A.el('div', { class: 'row' }, A.el('button', { class: 'btn', text: 'OK', onclick: close })));
+      });
+      return false;
+    }
+  };
+
   A.copyText = async function (t) {
     try { await navigator.clipboard.writeText(t); return true; } catch { /* fall through */ }
     const ta = A.el('textarea', { style: 'position:fixed;opacity:0;pointer-events:none' });

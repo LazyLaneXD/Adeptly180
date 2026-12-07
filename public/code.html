@@ -9,9 +9,12 @@
 <div class="bar" id="bar"></div>
 <div class="tools" id="tools"></div>
 <div class="code-wrap">
-  <div class="code-ed">
-    <div class="gutter" id="gutter">1</div>
-    <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-label="Code editor"></textarea>
+  <div class="code-left">
+    <div class="ctabs" id="ctabs"></div>
+    <div class="code-ed">
+      <div class="gutter" id="gutter">1</div>
+      <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-label="Code editor"></textarea>
+    </div>
   </div>
   <div class="code-out" id="codeOut">
     <div class="co-head">
@@ -20,9 +23,11 @@
       <button id="coClear" type="button">Clear</button>
       <button id="coFull" type="button">⛶ Fullscreen</button>
     </div>
-    <div class="co-body" id="outBody"><div class="ln meta ph">Output appears here when you press ▶ Run.</div></div>
+    <iframe class="co-view" id="preview" title="Preview" sandbox="allow-scripts allow-modals"></iframe>
+    <div class="co-body" id="outBody"><div class="ln meta ph">Press ▶ Run — your page renders here and console output shows below.</div></div>
   </div>
 </div>
 <script src="/common.js"></script>
+<script src="/preview.js"></script>
 <script src="/code.js"></script>
 </body></html>

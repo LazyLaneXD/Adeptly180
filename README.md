@@ -4,8 +4,13 @@ Calm black-and-white home page with two apps:
 
 - **OTDF** – a Google Docs–style rich-text editor (fonts, sizes, colors, lists, tables, images, links…), autosaved on the server, with a list of all your past documents.
 - **OPDF** – a Google Slides–style editor (text boxes, shapes, images, backgrounds, reordering) with a full-screen **Present** mode.
+- **ADEPTCODE** – a web playground with HTML / CSS / JS tabs. **Run** (or Ctrl+Enter) renders the page live in the **Code Output** window — split view by default, with a fullscreen toggle — and streams console output and errors (with line numbers) back into it. **Find error** syntax-checks the JS tab without running anything. Code files save, list, and collaborate exactly like documents and presentations.
+
+Note on ADEPTCODE execution: running code happens entirely in your browser. It requires the deployment to allow inline scripts — local development (`npm run dev`) has no CSP and everything works; the strict CSP in `vercel.json` blocks execution, in which case the editor says so in the output pane while editing/saving/collaboration keep working.
 
 Both support **live collaboration**: press **Invite**, enter your friend's name and email, and the server emails them a join link through [EmailJS](https://www.emailjs.com/) (the dialog also shows a copyable link as a fallback). Once they accept, you both edit the same document and see each other's changes live. Everything is stored and served from the server (Vercel serverless functions in `api/`, logic in `lib/`).
+
+Every document also has **Delete** (owner only, removes it for everyone) and **🔗 Public view** (owner only) — the latter generates a link anyone can open at `/view?id=…` to see a read-only copy without an account: documents render as clean pages, presentations as a click/arrow-key slideshow, and code files as read-only code blocks.
 
 Accounts: sign up once with your name, email, and a password — your documents belong to your account, so logging back in (on any device) brings everything back. Passwords are stored salted and hashed (scrypt) and never leave the server; the browser keeps only a session token.
 

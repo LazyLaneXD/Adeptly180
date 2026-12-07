@@ -27,7 +27,18 @@
     a.click(); URL.revokeObjectURL(a.href);
   } });
   const print = A.el('button', { class: 'btn small ghost', text: 'Print', onclick: () => window.print() });
-  bar.append(title, badge, status, typingEl, A.el('span', { class: 'status', style: 'flex:1' }), people, dl, print, share);
+  bar.append(title, badge, status, typingEl, A.el('span', { class: 'status', style: 'flex:1' }), people, dl, print,
+    A.el('button', { class: 'btn small ghost', text: '🔗 Public view', onclick: () => A.publicLinkDialog(id, doc.isOwner, curDoc.public) }),
+    share, delBtn());
+  function delBtn() {
+    const b = A.el('button', { class: 'btn small ghost danger', text: 'Delete' });
+    if (!doc.isOwner) { b.disabled = true; b.title = 'Only the owner can delete this'; b.style.opacity = '.45'; b.style.cursor = 'not-allowed'; return b; }
+    b.onclick = async () => {
+      if (!confirm(`Delete "${title.value}" for everyone? This cannot be undone.`)) return;
+      try { await A.api('DELETE', '/docs/' + id); location.href = '/otdf'; } catch (e) { alert(e.message); }
+    };
+    return b;
+  }
 
   let curDoc = doc, lastPeople = [];
   function renderPeople() {

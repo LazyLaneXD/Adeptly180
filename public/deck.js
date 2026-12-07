@@ -152,7 +152,18 @@
   title.addEventListener('input', () => { titleDirty = true; markTyping(); document.title = title.value + ' - Adeptly 180'; status.textContent = 'Editing…'; queueSave(); });
   bar.append(title, badge, status, typingEl, A.el('span', { style: 'flex:1' }), people,
     A.el('button', { class: 'btn small ghost', text: '▶ Present', onclick: () => present() }),
-    A.el('button', { class: 'btn small', text: 'Invite', onclick: () => A.shareDialog(id) }));
+    A.el('button', { class: 'btn small ghost', text: '🔗 Public view', onclick: () => A.publicLinkDialog(id, doc.isOwner, curDoc.public) }),
+    A.el('button', { class: 'btn small', text: 'Invite', onclick: () => A.shareDialog(id) }),
+    delBtn());
+  function delBtn() {
+    const b = A.el('button', { class: 'btn small ghost danger', text: 'Delete' });
+    if (!doc.isOwner) { b.disabled = true; b.title = 'Only the owner can delete this'; b.style.opacity = '.45'; b.style.cursor = 'not-allowed'; return b; }
+    b.onclick = async () => {
+      if (!confirm(`Delete "${title.value}" for everyone? This cannot be undone.`)) return;
+      try { await A.api('DELETE', '/docs/' + id); location.href = '/opdf'; } catch (e) { alert(e.message); }
+    };
+    return b;
+  }
 
   /* ---- toolbar ---- */
   const FONTS = ['Arial', 'Times New Roman', 'Georgia', 'Courier New', 'Verdana', 'Trebuchet MS', 'Roboto', 'Open Sans', 'Lato', 'Montserrat', 'Merriweather', 'Playfair Display', 'Lora', 'Oswald', 'Pacifico', 'Source Code Pro'];

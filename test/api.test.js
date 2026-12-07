@@ -112,7 +112,7 @@ test('sync endpoint reports presence and doc changes', async () => {
 });
 
 test('code documents: create, edit, list filter, size cap', async () => {
-  const a = await signup('Ann', 'ann@example.com');
+  const a = await signup('Cody', 'cody@example.com');
   const { json } = await call('POST', '/api/docs', { type: 'code' }, a.token);
   assert.strictEqual(json.doc.type, 'code');
   assert.strictEqual(json.doc.title, 'Untitled code');
@@ -122,4 +122,45 @@ test('code documents: create, edit, list filter, size cap', async () => {
   assert.strictEqual((await call('GET', '/api/docs?type=code', null, a.token)).json.docs.length, 1);
   assert.strictEqual((await call('GET', '/api/docs?type=otdf', null, a.token)).json.docs.length, 0);
   assert.strictEqual((await call('PUT', '/api/docs/' + json.doc.id, { code: 'x'.repeat(600 * 1024) }, a.token)).status, 413);
+});
+
+test('delete removes the doc for everyone; only the owner may delete', async () => {
+  const a = await signup('Dana', 'dana@example.com');
+  const b = await signup('Eli', 'eli@example.com');
+  const { json } = await call('POST', '/api/docs', { type: 'otdf', title: 'Doomed' }, a.token);
+  const id = json.doc.id;
+  const inv = await call('POST', `/api/docs/${id}/invite`, { friendName: 'Eli', friendEmail: 'eli@example.com' }, a.token);
+  const token = new URL(inv.json.link).searchParams.get('token');
+  await call('POST', `/api/invites/${token}/accept`, null, b.token);
+  assert.strictEqual((await call('GET', '/api/docs?type=otdf', null, b.token)).json.docs.length, 1);
+  assert.strictEqual((await call('DELETE', '/api/docs/' + id, null, b.token)).status, 403);
+  assert.strictEqual((await call('DELETE', '/api/docs/' + id, null, a.token)).status, 200);
+  assert.strictEqual((await call('GET', '/api/docs/' + id, null, a.token)).status, 404);
+  assert.strictEqual((await call('GET', '/api/docs?type=otdf', null, b.token)).json.docs.length, 0);
+});
+
+test('public view: owner shares, anyone can read, no auth needed', async () => {
+  const a = await signup('Fay', 'fay@example.com');
+  const b = await signup('Gus', 'gus@example.com');
+  const { json } = await call('POST', '/api/docs', { type: 'opdf', title: 'Slides!' }, a.token);
+  const id = json.doc.id;
+
+  // not public yet
+  assert.strictEqual((await call('GET', '/api/public/' + id)).status, 404);
+
+  // Gus is not the owner -> cannot publish
+  const inv = await call('POST', `/api/docs/${id}/invite`, { friendName: 'Gus', friendEmail: 'gus@example.com' }, a.token);
+  const token = new URL(inv.json.link).searchParams.get('token');
+  await call('POST', `/api/invites/${token}/accept`, null, b.token);
+  assert.strictEqual((await call('PUT', '/api/docs/' + id, { public: true }, b.token)).status, 403);
+  assert.strictEqual((await call('GET', '/api/public/' + id)).status, 404);
+
+  // owner publishes -> unauthenticated read-only fetch works
+  assert.strictEqual((await call('PUT', '/api/docs/' + id, { public: true }, a.token)).status, 200);
+  const pub = await call('GET', '/api/public/' + id);
+  assert.strictEqual(pub.status, 200);
+  assert.strictEqual(pub.json.title, 'Slides!');
+  assert.strictEqual(pub.json.type, 'opdf');
+  assert.ok(Array.isArray(pub.json.content.slides));
+  assert.strictEqual(pub.json.rev, undefined); // read-only payload, no internals
 });
